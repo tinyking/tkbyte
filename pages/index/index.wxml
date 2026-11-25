@@ -1,0 +1,86 @@
+<view class="page">
+  <scroll-view class="scroll" scroll-y>
+    <!-- Hero -->
+    <view class="hero">
+      <view class="hero-kicker">SYSTEM DESIGN · 交互式课程</view>
+      <view class="hero-title">DESIGNED<text class="hero-tild"> ~ </text>TO<text class="hero-tild"> ~ </text>SCALE</view>
+      <view class="hero-sub">用逐步动画，为系统设计建立直觉</view>
+      <view class="hero-stats">
+        <view class="stat"><view class="stat-num">{{stats.lessons}}</view><view class="stat-label">动画课程</view></view>
+        <view class="stat"><view class="stat-num">{{stats.steps}}</view><view class="stat-label">分步演练</view></view>
+        <view class="stat"><view class="stat-num">{{stats.done}}</view><view class="stat-label">已完成</view></view>
+      </view>
+    </view>
+
+    <!-- 搜索 -->
+    <view class="search-wrap">
+      <view class="search">
+        <text class="search-icon">⌕</text>
+        <input class="search-input" placeholder="搜索课程和概念，如：一致性哈希、限流"
+          value="{{query}}" bindinput="onSearch" confirm-type="search" />
+        <text wx:if="{{query}}" class="search-clear" bindtap="clearSearch">×</text>
+      </view>
+    </view>
+
+    <!-- 搜索结果 -->
+    <block wx:if="{{query}}">
+      <view class="section-title">搜索结果</view>
+      <view wx:if="{{!results.length}}" class="empty">没有找到相关课程，换个关键词试试</view>
+      <view wx:for="{{results}}" wx:key="id" class="lesson-card"
+        bindtap="openLesson" data-id="{{item.id}}">
+        <view class="lc-main">
+          <view class="lc-title">{{item.title}}<text class="lc-en">{{item.en}}</text></view>
+          <view class="lc-sub">{{item.moduleNo}}.{{item.moduleTitle}} · 约 {{item.minutes}} 分钟 · {{item.level}}</view>
+        </view>
+        <view wx:if="{{item.ready}}" class="lc-go">→</view>
+        <view wx:else class="lc-soon">即将上线</view>
+      </view>
+    </block>
+
+    <!-- 最近学习 -->
+    <block wx:if="{{!query && recent}}">
+      <view class="section-title">继续学习</view>
+      <view class="recent" bindtap="continueRecent">
+        <view class="recent-main">
+          <view class="recent-title">{{recent.title}}</view>
+          <view class="recent-sub">{{recent.module}} · 第 {{recent.idx}} / {{recent.total}} 步</view>
+          <view class="recent-bar"><view class="recent-bar-in" style="width: {{recent.idx / recent.total * 100}}%"></view></view>
+        </view>
+        <view class="recent-go">继续 →</view>
+      </view>
+    </block>
+
+    <!-- 课程目录 -->
+    <block wx:if="{{!query}}">
+      <view class="section-title">课程目录</view>
+      <view wx:for="{{modules}}" wx:key="id" class="module">
+        <view class="module-head">
+          <view class="module-no">{{item.no}}</view>
+          <view class="module-name">
+            <view class="module-title">{{item.title}}</view>
+            <view class="module-en">{{item.en}}</view>
+          </view>
+        </view>
+        <view wx:for="{{item.lessons}}" wx:for-item="lesson" wx:key="id"
+          class="lesson-card" bindtap="openLesson" data-id="{{lesson.id}}">
+          <view class="lc-main">
+            <view class="lc-title">{{lesson.title}}<text class="lc-en">{{lesson.en}}</text></view>
+            <view class="lc-sub">
+              约 {{lesson.minutes}} 分钟 · {{lesson.level}}
+              <text wx:if="{{lesson.ready && lesson.steps}}"> · {{lesson.steps}} 步动画</text>
+            </view>
+            <view wx:if="{{lesson.ready && lesson.pct > 0}}" class="lc-bar">
+              <view class="lc-bar-in" style="width: {{lesson.pct}}%"></view>
+            </view>
+          </view>
+          <view class="lc-right">
+            <view wx:if="{{lesson.done}}" class="lc-done">✓</view>
+            <view wx:elif="{{lesson.ready}}" class="lc-go">→</view>
+            <view wx:else class="lc-soon">即将上线</view>
+          </view>
+        </view>
+      </view>
+      <view class="foot">灵感来源：Designed to Scale（System Design: an interactive course）<text decode="{{true}}">&nbsp;</text>by @DilumSanjaya</view>
+    </block>
+  </scroll-view>
+</view>

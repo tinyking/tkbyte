@@ -1,0 +1,506 @@
+// utils/lessons.js — 课程数据（数据驱动的分步动画 DSL）
+// 节点: {id, type, x, y, label, state?}  type: client/server/lb/db/cache/queue/dns/idgen/key/ring
+// 连线: {a, b, kind}  kind: req/res/slow/fail/sync/push/own
+// 步骤: {tag, title, body, nodes, links, table?}
+// tag: setup/problem/technique/solution/insight/tradeoff/recap
+
+const RAD = Math.PI / 180;
+// 环上取点：网格坐标（引擎投影后自动呈椭圆）
+const rp = (cx, cy, R, deg) => ({
+  x: +(cx + R * Math.cos(deg * RAD)).toFixed(3),
+  y: +(cy + R * Math.sin(deg * RAD)).toFixed(3),
+});
+
+const N = (id, type, x, y, label, extra) =>
+  Object.assign({ id, type, x, y, label }, extra || {});
+
+// ============ L1 一个请求的旅程 ============
+const journey = {
+  id: 'request-journey', module: 'm1', title: '一个请求的旅程',
+  en: 'Life of a Request', minutes: 8, level: '入门', ready: true,
+  keywords: ['DNS', 'TLS', 'TCP', 'HTTP', '请求', '延迟', '握手'],
+  steps: [
+    { tag: 'setup', title: '从一次点击开始',
+      body: '你在浏览器输入一个网址并回车。在页面出现之前，请求要穿过好几个系统：DNS、TCP/TLS、服务器、数据库。我们把这条链路一步步拆开看。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('net', 'dns', -4, -2, '互联网')],
+      links: [] },
+    { tag: 'technique', title: '第一站：DNS 解析',
+      body: '浏览器只知道域名，不知道 IP。它先问 DNS：www.example.com 在哪？拿到答案后会缓存起来，下次就不用再问。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('dns', 'dns', -4, -2, 'DNS 服务器'), N('s1', 'server', 1, -1, 'web-1')],
+      links: [{ a: 'c1', b: 'dns', kind: 'req' }] },
+    { tag: 'technique', title: '第二站：TCP 与 TLS 握手',
+      body: '拿到 IP 后先建立 TCP 连接（三次握手），如果走 HTTPS 还要再做 TLS 握手交换密钥。每一轮都是一次完整往返（RTT）。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('dns', 'dns', -4, -2, 'DNS 服务器'), N('s1', 'server', 1, -1, 'web-1')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+    { tag: 'solution', title: '请求到达服务器',
+      body: 'HTTP 请求终于进入 web-1：解析请求、跑业务逻辑。服务器开始变「热」——CPU 和内存开始干活。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('s1', 'server', 1, -1, 'web-1', { state: 'hot' })],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }] },
+    { tag: 'problem', title: '慢查询：数据库拖后腿',
+      body: '业务逻辑需要查库，但这条 SQL 没走索引，扫了全表。请求在数据库这里停留了几百毫秒，用户只能干等。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('s1', 'server', 1, -1, 'web-1', { state: 'hot' }), N('db1', 'db', 4, 1, '主库')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'insight', title: '延迟是逐跳累积的',
+      body: 'DNS 缓存未命中 ~30ms、TCP+TLS 握手 ~60ms、慢查询 ~200ms……端到端延迟就是每一跳的总和。想快，先找到最长的那一段。',
+      table: { head: ['环节', '典型耗时'], rows: [['DNS 解析（未命中）', '~30ms'], ['TCP + TLS 握手', '~60ms'], ['应用逻辑', '~20ms'], ['慢查询', '~200ms']] },
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('s1', 'server', 1, -1, 'web-1'), N('db1', 'db', 4, 1, '主库')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'technique', title: '给热点数据加缓存',
+      body: '在服务器旁边放一层缓存，把最常读的数据放在内存里。命中时完全不用碰数据库。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('s1', 'server', 1, -1, 'web-1'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '主库')],
+      links: [{ a: 's1', b: 'ca1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'solution', title: '命中缓存，快速返回',
+      body: '大部分请求命中缓存，几毫秒内拿到结果；只有未命中的少量请求才会回源到数据库。响应沿着原路返回浏览器。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('s1', 'server', 1, -1, 'web-1'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '主库')],
+      links: [{ a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }, { a: 's1', b: 'c1', kind: 'res' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'tradeoff', title: '复用连接，省掉握手',
+      body: 'Keep-Alive 让 TCP/TLS 连接保活，后续请求跳过握手直接发送；浏览器还会对 DNS 结果做缓存。这是「以少量内存换大量时间」。',
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('s1', 'server', 1, -1, 'web-1'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '主库')],
+      links: [{ a: 'c1', b: 's1', kind: 'sync' }, { a: 's1', b: 'ca1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+    { tag: 'recap', title: '本课小结',
+      body: '一个请求 = DNS + 建连 + 应用 + 数据访问 的串行链路；端到端延迟由最慢的一跳主导。',
+      table: { head: ['优化手段', '作用'], rows: [['DNS / 连接缓存', '省掉解析与握手'], ['索引', '砍掉慢查询'], ['缓存', '挡住大部分读请求'], ['Keep-Alive', '复用已建立的连接']] },
+      nodes: [N('c1', 'client', -4, 2, '浏览器'), N('s1', 'server', 1, -1, 'web-1'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '主库')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }] },
+  ],
+};
+
+// ============ L2 负载均衡 ============
+const balancer = {
+  id: 'load-balancing', module: 'm2', title: '负载均衡', en: 'Load Balancing',
+  minutes: 8, level: '入门', ready: true,
+  keywords: ['LB', '轮询', '健康检查', '单点', '四层', '七层', '扩容'],
+  steps: [
+    { tag: 'setup', title: '从一台服务器开始',
+      body: '初期一台服务器足够：客户端直连 web-1，简单直接。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 1, 0, 'web-1')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }] },
+    { tag: 'problem', title: '流量涨了，单机打满',
+      body: '用户量上涨，web-1 CPU 长期 100%，请求开始超时、报错。垂直扩容（换更大的机器）很快会撞上价格和物理上限。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 1, 0, 'web-1', { state: 'hot' })],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 'c1', b: 's1', kind: 'fail' }] },
+    { tag: 'technique', title: '加一层负载均衡',
+      body: '在服务器前面放一个 LB，后面挂多台对等的服务器。客户端只认识 LB 的地址，扩容对用户完全透明。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2'), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' }] },
+    { tag: 'solution', title: '轮询分发',
+      body: '最简单的策略是轮询：请求 1 → web-1，请求 2 → web-2，请求 3 → web-3……三台机器平摊压力，每台都轻松了。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2'), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' }, { a: 's1', b: 'lb', kind: 'res' }, { a: 's2', b: 'lb', kind: 'res' }, { a: 's3', b: 'lb', kind: 'res' }] },
+    { tag: 'insight', title: '机器也会生病：健康检查',
+      body: 'LB 不该把请求发给挂掉的机器。它周期性地对每台后端做健康检查（如探活 /health），失败的节点会被自动摘除。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2', { state: 'down' }), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'fail' }, { a: 'lb', b: 's3', kind: 'req' }] },
+    { tag: 'insight', title: '不均匀的负载需要加权',
+      body: '机器配置不同、在途请求不同，纯轮询可能让弱机过载。按权重或「最少连接数」分发能让压力更贴近各机的真实承载力。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -2, 'web-1 ×3', { state: 'hot' }), N('s2', 'server', 2, 0, 'web-2 ×1'), N('s3', 'server', 2, 2, 'web-3 ×1')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' }] },
+    { tag: 'problem', title: 'LB 自己成了单点',
+      body: '所有流量都过 LB——它一挂，全站下线。任何被刻意引入的「中间层」都会成为新的风险点。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, 0, 'LB', { state: 'down' }), N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2'), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'fail' }] },
+    { tag: 'solution', title: '主备 LB + 故障转移',
+      body: '部署主备两台 LB（配合 VIP / DNS 切换）。主 LB 挂掉后，备机在秒级接管流量——冗余是可靠性的第一课。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, -1, 'LB 主'), N('lbb', 'lb', -1, 2, 'LB 备'), N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2'), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' }, { a: 'lbb', b: 'lb', kind: 'sync' }] },
+    { tag: 'recap', title: '本课小结',
+      body: '负载均衡 = 水平扩容的入口。选型时同时考虑分发策略、健康检查和自己的高可用。',
+      table: { head: ['策略', '适用'], rows: [['轮询', '对等机器、短请求'], ['加权轮询', '配置不均的机器'], ['最少连接', '请求耗时不均'], ['一致性哈希', '需要会话/缓存亲和']] },
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2'), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' }] },
+  ],
+};
+
+// ============ L3 缓存 ============
+const cacheLesson = {
+  id: 'caching', module: 'm2', title: '缓存', en: 'Caching',
+  minutes: 9, level: '入门', ready: true,
+  keywords: ['缓存', 'Cache', '命中', 'TTL', 'LRU', '雪崩', '穿透', '一致性'],
+  steps: [
+    { tag: 'setup', title: '最朴素的读路径',
+      body: '每个读请求都打到数据库：数据永远最新，但数据库要扛下全部读流量。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('db1', 'db', 4, 1, '数据库')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'req' }] },
+    { tag: 'problem', title: '热点数据把库拖慢',
+      body: '少数热门内容被反复读取，数据库 CPU 飙升、查询变慢——绝大多数这些读其实是重复的。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('db1', 'db', 4, 1, '数据库', { state: 'hot' })],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'slow' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'technique', title: '引入缓存层',
+      body: '在应用和数据库之间放一个内存缓存（如 Redis）。读请求先问缓存，快得多。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '数据库')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'ca1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'req' }] },
+    { tag: 'solution', title: '缓存命中：~1ms 返回',
+      body: '热点数据常驻内存，大部分请求直接命中。数据库只处理真正冷门的查询，压力骤降。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '数据库')],
+      links: [{ a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'insight', title: '未命中：回源并回填',
+      body: '缓存没有的数据要「回源」查库，并把结果写回缓存供下次使用。命中率取决于 TTL 和淘汰策略（常用 LRU）。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '数据库')],
+      links: [{ a: 's1', b: 'ca1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'req' }, { a: 'db1', b: 'ca1', kind: 'res' }, { a: 'ca1', b: 's1', kind: 'res' }] },
+    { tag: 'tradeoff', title: '缓存与数据库会不一致',
+      body: '数据库刚更新，缓存里还是旧值——用户看到旧数据。常见做法：更新库后删除缓存，并给缓存设 TTL 兜底。这是用「短暂不一致」换「巨大性能」。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('ca1', 'cache', 4, -1, '缓存', { state: 'hot' }), N('db1', 'db', 4, 1, '数据库')],
+      links: [{ a: 's1', b: 'db1', kind: 'req' }, { a: 's1', b: 'ca1', kind: 'sync' }] },
+    { tag: 'problem', title: '缓存雪崩',
+      body: '缓存节点整体宕机（或大量 key 同一秒过期），全部流量瞬间砸向数据库——库被打挂，雪崩开始。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('ca1', 'cache', 4, -1, '缓存', { state: 'down' }), N('db1', 'db', 4, 1, '数据库', { state: 'hot' })],
+      links: [{ a: 's1', b: 'ca1', kind: 'fail' }, { a: 's1', b: 'db1', kind: 'fail' }, { a: 's1', b: 'db1', kind: 'fail' }] },
+    { tag: 'solution', title: '给雪崩上三道保险',
+      body: '① 过期时间加随机抖动，避免同时失效；② 缓存挂了要限流/熔断保护数据库；③ 热点 key 用逻辑过期 + 后台刷新。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '数据库')],
+      links: [{ a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }, { a: 's1', b: 'db1', kind: 'sync' }] },
+    { tag: 'recap', title: '本课小结',
+      body: '缓存是性能的第一杠杆，但要同时设计好未命中、失效与宕机三种时刻。',
+      table: { head: ['问题', '对策'], rows: [['不一致', '更新库后删缓存 + TTL'], ['雪崩', '过期抖动 / 限流熔断'], ['穿透', '空值缓存 / 布隆过滤器'], ['热点', '本地缓存 + 多副本']] },
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '应用'), N('ca1', 'cache', 4, -1, '缓存'), N('db1', 'db', 4, 1, '数据库')],
+      links: [{ a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }] },
+  ],
+};
+
+// ============ L4 一致性哈希 ============
+function ringStep(tag, title, body, servers, keys, opts) {
+  opts = opts || {};
+  const nodes = [N('ring', 'ring', 0, 0, '')];
+  const links = [];
+  servers.forEach(s => {
+    const p = rp(0, 0, 4, s.deg);
+    nodes.push(N(s.id, 'server', p.x, p.y, s.label, s.state ? { state: s.state } : {}));
+    (s.angles || []).forEach(a => {
+      const kp = rp(0, 0, 4, a);
+      nodes.push(N('k' + s.id + '-' + a, 'key', kp.x, kp.y, '', { owner: s.id }));
+      links.push({ a: 'k' + s.id + '-' + a, b: s.id, kind: 'own' });
+    });
+  });
+  // 独立指定键（用于迁移演示）：清除自动生成的键，按 opts.keys 重建
+  if (opts.keys) {
+    const keyIds = new Set(opts.keys.map(k => k.id));
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      if (nodes[i].type === 'key' && !keyIds.has(nodes[i].id)) nodes.splice(i, 1);
+    }
+    for (let i = links.length - 1; i >= 0; i--) {
+      if (!nodes.find(n => n.id === links[i].a)) links.splice(i, 1);
+    }
+    opts.keys.forEach(k => {
+      const p = rp(0, 0, 4, k.deg);
+      nodes.push(N(k.id, 'key', p.x, p.y, '', { owner: k.owner, state: k.state }));
+      links.push({ a: k.id, b: k.owner, kind: k.state === 'move' ? 'fail' : 'own' });
+    });
+  }
+  if (opts.extra) nodes.push.apply(nodes, opts.extra);
+  return { tag, title, body, nodes, links, table: opts.table };
+}
+
+const s1deg = 20, s2deg = 140, s3deg = 260;
+const hashing = {
+  id: 'consistent-hashing', module: 'm3', title: '一致性哈希', en: 'Consistent Hashing',
+  minutes: 10, level: '中级', ready: true,
+  keywords: ['哈希环', '取模', '迁移', '虚拟节点', '分片', '缓存', '扩容'],
+  steps: [
+    ringStep('setup', '普通哈希：hash(key) % N',
+      '3 台缓存服务器，用「键的哈希值对服务器数量取模」决定数据放哪台。简单、均匀——只要服务器数量永远不变。',
+      [{ id: 's1', deg: s1deg, label: 'S1', angles: [60, 200, 320] },
+       { id: 's2', deg: s2deg, label: 'S2', angles: [100, 240] },
+       { id: 's3', deg: s3deg, label: 'S3', angles: [160, 280, 30] }]),
+    ringStep('problem', '扩容：取模几乎全部失效',
+      '加第 4 台服务器，公式变成 % 4。几乎所有键的归属都变了——缓存里 3/4 的数据瞬间「找不到」，等于全量回源数据库。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: s2deg, label: 'S2' },
+       { id: 's3', deg: s3deg, label: 'S3' }, { id: 's4', deg: 320, label: 'S4', state: 'hot' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's1' }, { id: 'k2', deg: 200, owner: 's1', state: 'move' },
+               { id: 'k3', deg: 320, owner: 's4', state: 'move' }, { id: 'k4', deg: 100, owner: 's2', state: 'move' },
+               { id: 'k5', deg: 240, owner: 's4', state: 'move' }, { id: 'k6', deg: 160, owner: 's3', state: 'move' },
+               { id: 'k7', deg: 280, owner: 's4', state: 'move' }, { id: 'k8', deg: 30, owner: 's4', state: 'move' }] }),
+    ringStep('technique', '换个思路：把环立起来',
+      '一致性哈希把哈希空间想成一个 0 ~ 2³² 的圆环：服务器（按其标识的哈希值）和键（按键的哈希值）都放在环上。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: s2deg, label: 'S2' }, { id: 's3', deg: s3deg, label: 'S3' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's1' }, { id: 'k2', deg: 200, owner: 's3' },
+               { id: 'k3', deg: 320, owner: 's1' }, { id: 'k4', deg: 100, owner: 's2' },
+               { id: 'k5', deg: 240, owner: 's3' }, { id: 'k6', deg: 160, owner: 's3' },
+               { id: 'k7', deg: 280, owner: 's1' }, { id: 'k8', deg: 30, owner: 's1' }] }),
+    ringStep('solution', '顺时针找下一台服务器',
+      '每个键沿顺时针方向走，遇到的第一个服务器就是它的归属。这样键与服务器数量彻底解耦。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: s2deg, label: 'S2' }, { id: 's3', deg: s3deg, label: 'S3' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's2' }, { id: 'k2', deg: 200, owner: 's1' },
+               { id: 'k3', deg: 320, owner: 's1' }, { id: 'k4', deg: 100, owner: 's3' },
+               { id: 'k5', deg: 240, owner: 's1' }, { id: 'k6', deg: 160, owner: 's1' },
+               { id: 'k7', deg: 280, owner: 's1' }, { id: 'k8', deg: 30, owner: 's1' }] }),
+    ringStep('solution', '扩容只动一小段弧',
+      '新增 S4，只接管它逆时针方向到上一台服务器之间那段弧上的键——其余键原地不动。迁移量从「几乎全部」降到约 1/N。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: s2deg, label: 'S2' },
+       { id: 's3', deg: s3deg, label: 'S3' }, { id: 's4', deg: 320, label: 'S4', state: 'hot' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's2' }, { id: 'k2', deg: 200, owner: 's1' },
+               { id: 'k3', deg: 320, owner: 's4', state: 'move' }, { id: 'k4', deg: 100, owner: 's3' },
+               { id: 'k5', deg: 240, owner: 's1' }, { id: 'k6', deg: 160, owner: 's1' },
+               { id: 'k7', deg: 280, owner: 's4', state: 'move' }, { id: 'k8', deg: 30, owner: 's1' }] }),
+    ringStep('solution', '缩容同理',
+      '摘掉 S3：它负责的键顺时针交给下一台 S1，其余键完全不受影响。节点增减都只影响相邻一段弧。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: s2deg, label: 'S2' }, { id: 's4', deg: 320, label: 'S4' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's2' }, { id: 'k2', deg: 200, owner: 's1' },
+               { id: 'k3', deg: 320, owner: 's4' }, { id: 'k4', deg: 100, owner: 's1', state: 'move' },
+               { id: 'k5', deg: 240, owner: 's1' }, { id: 'k6', deg: 160, owner: 's1', state: 'move' },
+               { id: 'k7', deg: 280, owner: 's4' }, { id: 'k8', deg: 30, owner: 's1' }] }),
+    ringStep('insight', '从 O(全部) 到 O(K/N)',
+      '这是分布式缓存、分片存储（如 DynamoDB、Cassandra）的地基：扩缩容时只迁移一小部分数据，集群规模越大越平稳。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: s2deg, label: 'S2' }, { id: 's4', deg: 320, label: 'S4' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's2' }, { id: 'k3', deg: 320, owner: 's4' }, { id: 'k5', deg: 240, owner: 's1' }, { id: 'k8', deg: 30, owner: 's1' }] }),
+    ringStep('problem', '新问题：环上的倾斜',
+      '服务器少或位置随机时，弧段长短不均——某台服务器分到的键远多于其他台，负载失衡。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: 170, label: 'S2', state: 'hot' }, { id: 's4', deg: 320, label: 'S4' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's2' }, { id: 'k2', deg: 200, owner: 's2' },
+               { id: 'k3', deg: 320, owner: 's1' }, { id: 'k4', deg: 100, owner: 's2' },
+               { id: 'k5', deg: 240, owner: 's2' }, { id: 'k6', deg: 160, owner: 's2' },
+               { id: 'k7', deg: 280, owner: 's2' }, { id: 'k8', deg: 30, owner: 's1' }] }),
+    ringStep('technique', '虚拟节点摊平负载',
+      '让每台物理服务器在环上映射出几十上百个「虚拟节点」。弧段被打碎、充分混合，键的分布趋于均匀；节点宕机时，负载也被更多节点分摊。',
+      [{ id: 's1', deg: s1deg, label: 'S1' }, { id: 's2', deg: 170, label: 'S2' }, { id: 's4', deg: 320, label: 'S4' }],
+      null,
+      { keys: [{ id: 'k1', deg: 60, owner: 's2' }, { id: 'k2', deg: 200, owner: 's2' },
+               { id: 'k3', deg: 320, owner: 's4' }, { id: 'k4', deg: 100, owner: 's2' },
+               { id: 'k5', deg: 240, owner: 's1' }, { id: 'k6', deg: 160, owner: 's1' },
+               { id: 'k7', deg: 280, owner: 's4' }, { id: 'k8', deg: 30, owner: 's1' }],
+        extra: [N('v1', 'vn', rp(0, 0, 4, 80).x, rp(0, 0, 4, 80).y, ''), N('v2', 'vn', rp(0, 0, 4, 130).x, rp(0, 0, 4, 130).y, ''),
+                N('v3', 'vn', rp(0, 0, 4, 210).x, rp(0, 0, 4, 210).y, ''), N('v4', 'vn', rp(0, 0, 4, 300).x, rp(0, 0, 4, 300).y, ''),
+                N('v5', 'vn', rp(0, 0, 4, 350).x, rp(0, 0, 4, 350).y, ''), N('v6', 'vn', rp(0, 0, 4, 10).x, rp(0, 0, 4, 10).y, '')] }),
+    { tag: 'recap', title: '本课小结',
+      body: '一致性哈希 = 环 + 顺时针归属 + 虚拟节点，把「数据搬家的代价」与集群规模解耦。',
+      table: { head: ['', '取模哈希', '一致性哈希'], rows: [['扩容迁移量', '≈ 全部键', '≈ K/N 个键'], ['分布均匀性', '均匀（数量不变时）', '依赖虚拟节点'], ['典型应用', '固定分片', '分布式缓存 / 存储']] },
+      nodes: [N('ring', 'ring', 0, 0, ''), N('s1', 'server', rp(0, 0, 4, s1deg).x, rp(0, 0, 4, s1deg).y, 'S1'),
+              N('s2', 'server', rp(0, 0, 4, 170).x, rp(0, 0, 4, 170).y, 'S2'), N('s4', 'server', rp(0, 0, 4, 320).x, rp(0, 0, 4, 320).y, 'S4')],
+      links: [] },
+  ],
+};
+
+// ============ L5 消息队列 ============
+const queueLesson = {
+  id: 'message-queue', module: 'm4', title: '消息队列', en: 'Message Queue',
+  minutes: 9, level: '入门', ready: true,
+  keywords: ['MQ', '异步', '削峰', '生产者', '消费者', '死信', 'ACK', '解耦'],
+  steps: [
+    { tag: 'setup', title: '同步调用链',
+      body: '下单 → 扣库存 → 发通知 → 记日志全部串行完成，一个请求要等所有下游做完才返回。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 0, 0, '订单服务'), N('db1', 'db', 4, 1, '下游服务')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'req' }, { a: 'db1', b: 's1', kind: 'res' }] },
+    { tag: 'problem', title: '大促洪峰：下游被打挂',
+      body: '秒杀开始，请求量 ×50。下游服务扛不住，拖慢整个链条——下单也跟着失败。全局被最慢的一环绑架。',
+      nodes: [N('c1', 'client', -4, 2, '客户端', { state: 'hot' }), N('s1', 'server', 0, 0, '订单服务', { state: 'hot' }), N('db1', 'db', 4, 1, '下游服务', { state: 'down' })],
+      links: [{ a: 'c1', b: 's1', kind: 'fail' }, { a: 's1', b: 'db1', kind: 'fail' }] },
+    { tag: 'technique', title: '在中间放一个队列',
+      body: '订单服务把「要做的后续工作」写成消息投进队列就立刻返回；消费者按自己的节奏从队列取消息处理。生产与消费在时间上解耦。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', -2, 1, '生产者'), N('q1', 'queue', 1, -1, '队列'), N('w1', 'server', 4, 0, '消费者')],
+      links: [{ a: 's1', b: 'q1', kind: 'req' }, { a: 'q1', b: 'w1', kind: 'req' }] },
+    { tag: 'solution', title: '削峰填谷',
+      body: '洪峰时消息先在队列里排队，消费者以恒定速率慢慢消化。上游不会被下游拖死，下游也不会被上游冲垮。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', -2, 1, '生产者'), N('q1', 'queue', 1, -1, '队列', { state: 'hot' }), N('w1', 'server', 4, 0, '消费者')],
+      links: [{ a: 's1', b: 'q1', kind: 'req' }, { a: 'q1', b: 'w1', kind: 'req' }, { a: 'w1', b: 'q1', kind: 'res' }] },
+    { tag: 'insight', title: '异步的代价：不再实时',
+      body: '用户下单瞬间返回「成功」，但通知可能几秒后才发出。适合异步的场景：通知、日志、积分；不适合：扣款、查余额这类必须立刻知道结果的操作。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', -2, 1, '生产者'), N('q1', 'queue', 1, -1, '队列'), N('w1', 'server', 4, 0, '消费者')],
+      links: [{ a: 's1', b: 'q1', kind: 'req' }, { a: 'q1', b: 'w1', kind: 'slow' }] },
+    { tag: 'problem', title: '毒丸消息',
+      body: '某条消息格式非法或触发 bug，消费者每次处理都失败——如果无脑重试，它会卡死整个队列。',
+      nodes: [N('q1', 'queue', 1, -1, '队列'), N('w1', 'server', 4, 0, '消费者', { state: 'hot' })],
+      links: [{ a: 'q1', b: 'w1', kind: 'fail' }, { a: 'q1', b: 'w1', kind: 'fail' }] },
+    { tag: 'solution', title: '重试上限 + 死信队列',
+      body: '重试超过上限（如 3 次）的消息转入死信队列（DLQ），由人工或专门任务兜底处理，主流程永不阻塞。',
+      nodes: [N('q1', 'queue', 1, -1, '队列'), N('w1', 'server', 4, 0, '消费者'), N('dlq', 'queue', 1, 2, '死信 DLQ')],
+      links: [{ a: 'q1', b: 'w1', kind: 'req' }, { a: 'w1', b: 'dlq', kind: 'fail' }] },
+    { tag: 'insight', title: '消息不能丢：ACK 与持久化',
+      body: '消费者处理成功后必须显式确认（ACK），Broker 收到 ACK 才删除消息；消息本身落盘持久化。三者配合才能做到「至少一次」投递。',
+      nodes: [N('q1', 'queue', 1, -1, '队列'), N('w1', 'server', 4, 0, '消费者'), N('dlq', 'queue', 1, 2, '死信 DLQ')],
+      links: [{ a: 'q1', b: 'w1', kind: 'req' }, { a: 'w1', b: 'q1', kind: 'res' }, { a: 'q1', b: 'dlq', kind: 'sync' }] },
+    { tag: 'recap', title: '本课小结',
+      body: '消息队列 = 削峰 + 解耦 + 异步化，代价是延迟与额外的一致性复杂度。',
+      table: { head: ['机制', '解决'], rows: [['队列缓冲', '洪峰打不挂下游'], ['ACK + 持久化', '消息不丢'], ['重试 + DLQ', '坏消息不阻塞'], ['幂等消费', '消息不重复生效']] },
+      nodes: [N('q1', 'queue', 1, -1, '队列'), N('w1', 'server', 4, 0, '消费者'), N('dlq', 'queue', 1, 2, '死信 DLQ')],
+      links: [{ a: 'q1', b: 'w1', kind: 'req' }] },
+  ],
+};
+
+// ============ L6 限流 ============
+const rateLimit = {
+  id: 'rate-limiting', module: 'm5', title: '限流', en: 'Rate Limiting',
+  minutes: 8, level: '入门', ready: true,
+  keywords: ['限流', '令牌桶', '滑动窗口', '429', '熔断', '惊群', '阈值'],
+  steps: [
+    { tag: 'setup', title: '一切正常的时候',
+      body: '网关把请求转给服务，服务有条不紊地处理。此时没人关心限流——直到流量异常的那一天。',
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('s1', 'server', 2, 0, '服务')],
+      links: [{ a: 'gw', b: 's1', kind: 'req' }] },
+    { tag: 'problem', title: '恶意流量 / 重试风暴',
+      body: '脚本刷接口、或上游故障引发的疯狂重试，QPS 瞬间 ×20。服务过热、响应变慢，慢又触发更多重试——雪球越滚越大。',
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('s1', 'server', 2, 0, '服务', { state: 'hot' })],
+      links: [{ a: 'gw', b: 's1', kind: 'req' }, { a: 'gw', b: 's1', kind: 'req' }, { a: 'gw', b: 's1', kind: 'fail' }] },
+    { tag: 'technique', title: '固定窗口计数器',
+      body: '最简单的限流：每个时间窗口（如每秒）维护一个计数器，超过阈值（如 100 次/秒）的请求直接拒绝。',
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('ct', 'cache', 0, 2, '计数器'), N('s1', 'server', 2, 0, '服务')],
+      links: [{ a: 'gw', b: 'ct', kind: 'req' }, { a: 'gw', b: 's1', kind: 'req' }] },
+    { tag: 'solution', title: '超限的请求被拒绝',
+      body: '超限请求立刻返回 429 Too Many Requests。被拒绝比被打死好：快速失败保护了服务，也让客户端尽早退避。',
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('ct', 'cache', 0, 2, '计数器', { state: 'hot' }), N('s1', 'server', 2, 0, '服务')],
+      links: [{ a: 'gw', b: 'ct', kind: 'req' }, { a: 'gw', b: 's1', kind: 'req' }, { a: 'gw', b: 's1', kind: 'fail' }] },
+    { tag: 'insight', title: '固定窗口的边界突刺',
+      body: '两个窗口的交界处最多可能放过 2 倍阈值：前一窗口末尾 100 个 + 新窗口开头 100 个，服务实际在瞬间承受了 200 QPS。',
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('ct', 'cache', 0, 2, '计数器'), N('s1', 'server', 2, 0, '服务', { state: 'hot' })],
+      links: [{ a: 'gw', b: 'ct', kind: 'req' }, { a: 'gw', b: 's1', kind: 'req' }, { a: 'gw', b: 's1', kind: 'req' }] },
+    { tag: 'technique', title: '滑动窗口 / 令牌桶',
+      body: '滑动窗口按更细的粒度统计，消除边界突刺；令牌桶以固定速率生成令牌，请求消耗令牌——既限平均速率，又允许合理突发。',
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('ct', 'cache', 0, 2, '令牌桶'), N('s1', 'server', 2, 0, '服务')],
+      links: [{ a: 'gw', b: 'ct', kind: 'req' }, { a: 'gw', b: 's1', kind: 'req' }, { a: 'ct', b: 'gw', kind: 'res' }] },
+    { tag: 'tradeoff', title: '被限之后怎么办',
+      body: '拒绝（返回 429）、排队（进缓冲区稍后处理）、降级（返回兜底数据）是三种应对。核心业务宁可拒绝，边缘功能可以先降级。',
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('ct', 'cache', 0, 2, '令牌桶'), N('s1', 'server', 2, 0, '服务')],
+      links: [{ a: 'gw', b: 's1', kind: 'req' }, { a: 'gw', b: 's1', kind: 'fail' }, { a: 'gw', b: 'ct', kind: 'sync' }] },
+    { tag: 'recap', title: '本课小结',
+      body: '限流是系统的保险丝：阈值要压测得出，算法要兼顾平均与突发，超限要有配套动作。',
+      table: { head: ['算法', '特点'], rows: [['固定窗口', '简单，有边界突刺'], ['滑动窗口', '精确，成本略高'], ['令牌桶', '允许突发，最常用'], ['漏桶', '绝对平滑，不允许突发']] },
+      nodes: [N('gw', 'lb', -2, 0, '网关'), N('ct', 'cache', 0, 2, '令牌桶'), N('s1', 'server', 2, 0, '服务')],
+      links: [{ a: 'gw', b: 's1', kind: 'req' }] },
+  ],
+};
+
+// ============ L7 设计短链接服务 ============
+const shortUrl = {
+  id: 'short-url', module: 'm9', title: '设计短链接服务', en: 'Design a URL Shortener',
+  minutes: 10, level: '中级', ready: true,
+  keywords: ['短链', '302', '重定向', 'Base62', '发号器', '读写分离', '容量估算'],
+  steps: [
+    { tag: 'problem', title: '长 URL 的烦恼',
+      body: '营销链接动辄上百字符：难看、难分享、还浪费短信字符。目标：把任意长 URL 变成简短稳定的短链，点击后跳回原地址。',
+      nodes: [N('c1', 'client', -3, 1, '用户'), N('s1', 'server', 1, -1, 'app')],
+      links: [] },
+    { tag: 'setup', title: '最基本的架构',
+      body: '客户端 → 负载均衡 → 应用服务 → 数据库（存短码 → 长 URL 的映射）。读多写少（典型 100:1），优化重点在读路径。',
+      nodes: [N('c1', 'client', -4, 2, '用户'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -1, 'app'), N('db1', 'db', 5, 1, 'DB')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'req' }] },
+    { tag: 'technique', title: '短码怎么来：发号器 + Base62',
+      body: '用自增 ID 发号器给每个长 URL 发一个全局唯一 ID，再用 Base62（a-z A-Z 0-9）编码成短码。10⁹ 个 ID 也只要 6 位字符。',
+      nodes: [N('lb', 'lb', -3, 0, 'LB'), N('s1', 'server', 0, 1, 'app'), N('idg', 'idgen', 0, -2, '发号器'), N('db1', 'db', 4, 1, 'DB')],
+      links: [{ a: 's1', b: 'idg', kind: 'req' }, { a: 'idg', b: 's1', kind: 'res' }, { a: 's1', b: 'db1', kind: 'req' }] },
+    { tag: 'solution', title: '跳转流程：302 重定向',
+      body: '用户点击短链 → 服务查库拿到长 URL → 返回 HTTP 302 + Location 头 → 浏览器再请求长地址。用户感知不到中间这一跳。',
+      nodes: [N('c1', 'client', -4, 2, '用户'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -1, 'app'), N('db1', 'db', 5, 1, 'DB')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'req' }, { a: 's1', b: 'lb', kind: 'res' }, { a: 'lb', b: 'c1', kind: 'res' }] },
+    { tag: 'insight', title: '301 还是 302？',
+      body: '301 永久重定向：浏览器缓存后不再回源，省请求但丢统计；302 临时重定向：每次都经过服务，能统计点击量。商业短链几乎都用 302。',
+      table: { head: ['', '301', '302'], rows: [['浏览器缓存', '是', '否'], ['点击统计', '丢失', '完整'], ['适用', '确定不变的地址', '需要分析的场景']] },
+      nodes: [N('c1', 'client', -4, 2, '用户'), N('s1', 'server', 1, -1, 'app')],
+      links: [{ a: 's1', b: 'c1', kind: 'res' }] },
+    { tag: 'problem', title: '读放大：每次点击都查库',
+      body: '热门短链每秒被点成千上万次，全打到数据库——读 QPS 是写入的百倍，数据库先崩溃。',
+      nodes: [N('c1', 'client', -4, 2, '用户'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -1, 'app'), N('db1', 'db', 5, 1, 'DB', { state: 'hot' })],
+      links: [{ a: 'lb', b: 's1', kind: 'req' }, { a: 's1', b: 'db1', kind: 'slow' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'solution', title: '缓存热门短链',
+      body: '热门短码放 Redis（内存查询 <1ms），配合淘汰策略；再往上一层可以用 CDN / 多地域节点就近响应。数据库只接冷门查询。',
+      nodes: [N('c1', 'client', -4, 2, '用户'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -1, 'app'), N('ca1', 'cache', 5, -1, '缓存'), N('db1', 'db', 5, 1, 'DB')],
+      links: [{ a: 'lb', b: 's1', kind: 'req' }, { a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }, { a: 's1', b: 'db1', kind: 'slow' }] },
+    { tag: 'insight', title: '容量估算（Napkin Math）',
+      body: '假设 1 亿新短链/年、读写比 100:1：写入 ≈ 3 QPS（峰值按 ×10 算 30），读取 ≈ 300~3000 QPS，存储 10 年 < 10TB。量级决定了「一台好机器 + 缓存」就能起步。',
+      nodes: [N('lb', 'lb', -3, 0, 'LB'), N('s1', 'server', 0, 1, 'app'), N('ca1', 'cache', 0, -2, '缓存'), N('db1', 'db', 4, 1, 'DB')],
+      links: [{ a: 'lb', b: 's1', kind: 'req' }, { a: 's1', b: 'ca1', kind: 'req' }] },
+    { tag: 'recap', title: '本课小结',
+      body: '短链服务 = 发号器 + 重定向 + 读路径优化，是学习 HLD 的最小完整案例。',
+      table: { head: ['决策点', '选择'], rows: [['短码生成', '发号器 + Base62'], ['重定向', '302（保统计）'], ['读优化', '缓存 + CDN'], ['扩展', '分库分表 / 多地域']] },
+      nodes: [N('c1', 'client', -4, 2, '用户'), N('lb', 'lb', -1, 0, 'LB'), N('s1', 'server', 2, -1, 'app'), N('ca1', 'cache', 5, -1, '缓存'), N('db1', 'db', 5, 1, 'DB')],
+      links: [{ a: 'lb', b: 's1', kind: 'req' }, { a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }] },
+  ],
+};
+
+// ============ 模块目录（对齐 Designed to Scale 全部 40 课） ============
+const MODULES = [
+  { id: 'm1', no: '01', title: '基础', en: 'Foundations', lessons: [journey,
+    { id: 'latency', title: '延迟与吞吐量', ready: false, minutes: 7, level: '入门' },
+    { id: 'napkin-math', title: '估算（Napkin Math）', ready: false, minutes: 8, level: '入门' }] },
+  { id: 'm2', no: '02', title: '扩展', en: 'Scaling', lessons: [
+    { id: 'vertical-horizontal', title: '垂直还是水平', ready: false, minutes: 6, level: '入门' },
+    balancer, cacheLesson,
+    { id: 'stateless', title: '无状态服务', ready: false, minutes: 7, level: '入门' },
+    { id: 'cdn', title: '内容分发（CDN）', ready: false, minutes: 8, level: '入门' }] },
+  { id: 'm3', no: '03', title: '数据与存储', en: 'Data & Storage', lessons: [
+    { id: 'sql-nosql', title: 'SQL 还是 NoSQL', ready: false, minutes: 9, level: '中级' },
+    { id: 'indexing', title: '索引', ready: false, minutes: 9, level: '中级' },
+    { id: 'storage-engines', title: '存储引擎', ready: false, minutes: 10, level: '中级' },
+    { id: 'replication', title: '复制', ready: false, minutes: 9, level: '中级' },
+    { id: 'sharding', title: '分片', ready: false, minutes: 9, level: '中级' },
+    hashing,
+    { id: 'unique-id', title: '大规模唯一 ID', ready: false, minutes: 8, level: '中级' },
+    { id: 'cap', title: 'CAP 与一致性', ready: false, minutes: 9, level: '高级' },
+    { id: 'consensus', title: '共识与 Leader', ready: false, minutes: 11, level: '高级' },
+    { id: 'transactions', title: '事务与隔离', ready: false, minutes: 10, level: '高级' },
+    { id: 'files-media', title: '文件与媒体', ready: false, minutes: 7, level: '中级' }] },
+  { id: 'm4', no: '04', title: '通信', en: 'Communication', lessons: [
+    { id: 'rest-rpc-graphql', title: 'REST / RPC / GraphQL', ready: false, minutes: 8, level: '入门' },
+    queueLesson,
+    { id: 'pubsub', title: '发布 / 订阅与事件', ready: false, minutes: 8, level: '中级' },
+    { id: 'realtime', title: '实时更新', ready: false, minutes: 8, level: '中级' }] },
+  { id: 'm5', no: '05', title: '可靠性', en: 'Reliability', lessons: [
+    { id: 'redundancy', title: '冗余与故障转移', ready: false, minutes: 8, level: '入门' },
+    rateLimit,
+    { id: 'timeouts-retries', title: '超时与重试', ready: false, minutes: 8, level: '中级' },
+    { id: 'observability', title: '可观测性', ready: false, minutes: 8, level: '中级' }] },
+  { id: 'm6', no: '06', title: '架构', en: 'Architecture', lessons: [
+    { id: 'monolith-micro', title: '单体还是微服务', ready: false, minutes: 9, level: '中级' },
+    { id: 'service-discovery', title: '服务发现', ready: false, minutes: 7, level: '中级' },
+    { id: 'saga', title: 'Saga 与分布式事务', ready: false, minutes: 10, level: '高级' },
+    { id: 'batch-stream', title: '批处理与流处理', ready: false, minutes: 9, level: '高级' }] },
+  { id: 'm7', no: '07', title: '安全', en: 'Security', lessons: [
+    { id: 'authn', title: '认证', ready: false, minutes: 8, level: '入门' },
+    { id: 'authz', title: '授权', ready: false, minutes: 7, level: '入门' },
+    { id: 'crypto-keys', title: '加密与密钥', ready: false, minutes: 8, level: '中级' }] },
+  { id: 'm8', no: '08', title: '交付', en: 'Shipping', lessons: [
+    { id: 'testing', title: '测试', ready: false, minutes: 7, level: '入门' },
+    { id: 'cicd', title: 'CI/CD 与部署', ready: false, minutes: 9, level: '中级' }] },
+  { id: 'm9', no: '09', title: '完整系统', en: 'Whole Systems', lessons: [
+    { id: 'hld-lld', title: 'HLD 与 LLD', ready: false, minutes: 8, level: '中级' },
+    shortUrl,
+    { id: 'news-feed', title: '设计信息流', ready: false, minutes: 12, level: '高级' },
+    { id: 'chat', title: '设计聊天系统', ready: false, minutes: 12, level: '高级' }] },
+];
+
+// 展开全部课程（扁平）
+const ALL_LESSONS = [];
+MODULES.forEach(m => m.lessons.forEach(l => {
+  const item = Object.assign({}, l, { moduleId: m.id, moduleTitle: m.title, moduleNo: m.no });
+  item.steps = (l.ready && l.steps) ? l.steps : null;
+  ALL_LESSONS.push(item);
+}));
+
+const TAG_META = {
+  setup:    { label: '铺垫', cls: 'tag-setup' },
+  problem:  { label: '问题', cls: 'tag-problem' },
+  technique:{ label: '原理', cls: 'tag-technique' },
+  solution: { label: '方案', cls: 'tag-solution' },
+  insight:  { label: '洞见', cls: 'tag-insight' },
+  tradeoff: { label: '权衡', cls: 'tag-tradeoff' },
+  recap:    { label: '小结', cls: 'tag-recap' },
+};
+
+function getLesson(id) {
+  return ALL_LESSONS.find(l => l.id === id) || null;
+}
+
+// 简易搜索：标题/关键词加权 + 子串匹配
+function searchLessons(q) {
+  const query = (q || '').trim().toLowerCase();
+  if (!query) return [];
+  const out = [];
+  for (const l of ALL_LESSONS) {
+    let score = 0;
+    const title = l.title.toLowerCase();
+    const en = (l.en || '').toLowerCase();
+    if (title.indexOf(query) >= 0) score += 10;
+    if (en.indexOf(query) >= 0) score += 8;
+    if ((l.keywords || []).some(k => k.toLowerCase().indexOf(query) >= 0 || query.indexOf(k.toLowerCase()) >= 0)) score += 6;
+    if ((l.moduleTitle || '').indexOf(query) >= 0) score += 3;
+    if (score > 0) out.push(Object.assign({ score }, l));
+  }
+  out.sort((a, b) => b.score - a.score);
+  return out.slice(0, 12);
+}
+
+module.exports = { MODULES, ALL_LESSONS, TAG_META, getLesson, searchLessons };

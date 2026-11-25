@@ -1,0 +1,53 @@
+<view class="page">
+  <!-- 顶部栏 -->
+  <view class="topbar">
+    <view class="back" bindtap="goBack">←</view>
+    <view class="topbar-main">
+      <view class="topbar-title">{{lesson.title}}</view>
+      <view class="topbar-sub">{{lesson.module}} · {{lesson.level}} · 约 {{lesson.minutes}} 分钟</view>
+    </view>
+    <view wx:if="{{completed}}" class="done-badge">已完成</view>
+  </view>
+
+  <!-- 动画舞台 -->
+  <view class="stage-wrap">
+    <canvas type="2d" id="stage" class="stage"></canvas>
+    <view class="step-pos">第 {{idx + 1}} / {{total}} 步</view>
+  </view>
+
+  <!-- 步骤进度点 -->
+  <view class="dots">
+    <view wx:for="{{dots}}" wx:key="*this"
+      class="dot {{index < idx ? 'dot-done' : ''}} {{index === idx ? 'dot-cur' : ''}}"></view>
+  </view>
+
+  <!-- 步骤文案 -->
+  <view class="stepcard">
+    <view class="step-head">
+      <view class="tag {{tag.cls}}">{{tag.label}}</view>
+      <view class="step-title">{{stepTitle}}</view>
+    </view>
+    <view class="step-body">{{body}}</view>
+    <view wx:if="{{table}}" class="compare">
+      <view class="compare-row compare-head">
+        <view wx:for="{{table.head}}" wx:key="*this" class="compare-cell">{{item}}</view>
+      </view>
+      <view wx:for="{{table.rows}}" wx:key="*this" class="compare-row">
+        <view wx:for="{{item}}" wx:for-item="cell" wx:key="*this" class="compare-cell">{{cell}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 控制条 -->
+  <view class="controls">
+    <view class="ctrl ctrl-side {{idx === 0 ? 'ctrl-disabled' : ''}}" bindtap="prev">◀ 上一步</view>
+    <view class="ctrl ctrl-main" bindtap="togglePlay">{{playing ? '⏸ 暂停' : '▶ 播放'}}</view>
+    <view class="ctrl ctrl-replay" bindtap="replay">↻ 重播</view>
+    <view class="ctrl ctrl-side {{lastStep ? 'ctrl-disabled' : ''}}" bindtap="next">下一步 ▶</view>
+  </view>
+
+  <view class="finish-wrap">
+    <button wx:if="{{lastStep && !completed}}" class="finish-btn" bindtap="finish">✓ 完成本课</button>
+    <view wx:elif="{{completed}}" class="finish-note">本课已完成，可随时返回目录继续学习</view>
+  </view>
+</view>

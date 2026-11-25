@@ -1,0 +1,7 @@
+/**app.wxss**/
+page {
+  background: #f4ebe0;
+  color: #1d1b18;
+  font-size: 28rpx;
+}
+button { font-family: inherit; }

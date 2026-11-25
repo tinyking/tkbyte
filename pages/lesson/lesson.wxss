@@ -1,0 +1,89 @@
+/* pages/lesson/lesson.wxss — 暖纸墨线（Warm Paper）风格 */
+page { background: #f4ebe0; }
+
+.page { display: flex; flex-direction: column; min-height: 100vh; }
+
+.topbar {
+  display: flex; align-items: center;
+  padding: 20rpx 24rpx;
+  border-bottom: 1rpx solid rgba(29, 27, 24, 0.18);
+  background: #f4ebe0;
+}
+.back {
+  width: 64rpx; height: 64rpx; line-height: 60rpx; text-align: center;
+  border: 2rpx solid #1d1b18; border-radius: 12rpx;
+  font-size: 32rpx; color: #1d1b18; margin-right: 20rpx;
+}
+.topbar-main { flex: 1; overflow: hidden; }
+.topbar-title { font-size: 34rpx; font-weight: 700; color: #1d1b18; }
+.topbar-sub { font-size: 22rpx; color: rgba(29, 27, 24, 0.55); margin-top: 4rpx; }
+.done-badge {
+  font-size: 20rpx; color: #2e9e5b; border: 2rpx solid #2e9e5b;
+  border-radius: 8rpx; padding: 6rpx 12rpx;
+}
+
+.stage-wrap { position: relative; width: 100%; height: 560rpx; }
+.stage { width: 100%; height: 100%; }
+.step-pos {
+  position: absolute; top: 16rpx; right: 20rpx;
+  font-size: 20rpx; color: rgba(29, 27, 24, 0.55);
+  background: rgba(251, 246, 238, 0.85);
+  border: 1rpx solid rgba(29, 27, 24, 0.4);
+  border-radius: 8rpx; padding: 6rpx 14rpx;
+}
+
+.dots { display: flex; flex-wrap: wrap; padding: 16rpx 24rpx 0; }
+.dot {
+  width: 14rpx; height: 14rpx; border-radius: 50%;
+  border: 2rpx solid rgba(29, 27, 24, 0.5);
+  margin: 0 8rpx 8rpx 0; box-sizing: border-box;
+}
+.dot-done { background: rgba(29, 27, 24, 0.55); }
+.dot-cur { background: #1d1b18; border-color: #1d1b18; }
+
+.stepcard {
+  margin: 16rpx 24rpx; padding: 24rpx;
+  background: #fbf6ee;
+  border: 2rpx solid #1d1b18; border-radius: 16rpx;
+  box-shadow: 6rpx 6rpx 0 rgba(29, 27, 24, 0.12);
+}
+.step-head { display: flex; align-items: center; margin-bottom: 14rpx; }
+.tag {
+  font-size: 20rpx; padding: 6rpx 14rpx; border-radius: 8rpx;
+  border: 2rpx solid #1d1b18; margin-right: 16rpx; color: #1d1b18;
+}
+.tag-setup     { background: #efe7da; }
+.tag-problem   { background: #f6d9d4; color: #a33326; border-color: #a33326; }
+.tag-technique { background: #d9e6f6; color: #27508f; border-color: #27508f; }
+.tag-solution  { background: #d9efdf; color: #1f6e3c; border-color: #1f6e3c; }
+.tag-insight   { background: #e5dcf3; color: #5c3a9e; border-color: #5c3a9e; }
+.tag-tradeoff  { background: #f8e8cc; color: #92590e; border-color: #92590e; }
+.tag-recap     { background: #1d1b18; color: #f4ebe0; border-color: #1d1b18; }
+
+.step-title { font-size: 32rpx; font-weight: 700; color: #1d1b18; flex: 1; }
+.step-body { font-size: 26rpx; line-height: 1.7; color: rgba(29, 27, 24, 0.85); }
+
+.compare { margin-top: 20rpx; border: 1rpx solid rgba(29, 27, 24, 0.4); border-radius: 10rpx; overflow: hidden; }
+.compare-row { display: flex; border-top: 1rpx solid rgba(29, 27, 24, 0.25); }
+.compare-row:first-child, .compare-head { border-top: none; }
+.compare-head { background: rgba(29, 27, 24, 0.07); }
+.compare-cell { flex: 1; padding: 12rpx 14rpx; font-size: 23rpx; color: #1d1b18; }
+
+.controls { display: flex; padding: 8rpx 24rpx 0; }
+.ctrl {
+  font-size: 24rpx; color: #1d1b18; text-align: center;
+  border: 2rpx solid #1d1b18; border-radius: 12rpx;
+  padding: 16rpx 0; margin-right: 12rpx; background: #fbf6ee;
+}
+.ctrl:last-child { margin-right: 0; }
+.ctrl-side { flex: 1.2; }
+.ctrl-main { flex: 1.6; font-weight: 700; background: #1d1b18; color: #f4ebe0; }
+.ctrl-replay { flex: 1; }
+.ctrl-disabled { opacity: 0.35; }
+
+.finish-wrap { padding: 24rpx; }
+.finish-btn {
+  background: #2e9e5b; color: #fff; font-size: 30rpx; font-weight: 700;
+  border-radius: 14rpx; border: none;
+}
+.finish-note { text-align: center; font-size: 22rpx; color: rgba(29, 27, 24, 0.5); }
