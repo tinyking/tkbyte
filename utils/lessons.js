@@ -65,7 +65,59 @@ const journey = {
   ],
 };
 
-// ============ L2 负载均衡 ============
+// ============ L2 延迟与吞吐量 ============
+const latencyThroughput = {
+  id: 'latency-throughput', module: 'm1', title: '延迟与吞吐量',
+  en: 'Latency & Throughput', minutes: 9, level: '入门', ready: true,
+  keywords: ['延迟', '吞吐量', 'QPS', 'p99', '长尾', '排队论', '并发', '利用率', '分位数'],
+  steps: [
+    { tag: 'setup', title: '延迟：一次往返的耗时',
+      body: '延迟（Latency）衡量的是单个请求从发出到收到响应的完整时间。这是最简单的一条链路：客户端发出请求，服务器处理，然后响应原路返回。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('s1', 'server', 1, 0, '服务器')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+    { tag: 'technique', title: '延迟由三段组成',
+      body: '一个请求的耗时 = 网络传输 + 排队等待 + 实际处理。任何一段变长，用户感知到的延迟都会变长——而其中最不可控的，往往是排队。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('q1', 'queue', -2, 1, '排队'), N('s1', 'server', 1, 0, '服务器')],
+      links: [{ a: 'c1', b: 'q1', kind: 'req' }, { a: 'q1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+    { tag: 'insight', title: '吞吐量：系统每秒能处理多少',
+      body: '吞吐量（Throughput）衡量的是系统整体每秒完成的请求数（QPS）。并发同时发出多个请求时，吞吐量取决于服务器的并行处理能力——它和延迟是两个不同的指标。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('s1', 'server', 1, 0, '服务器')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 'c1', b: 's1', kind: 'req' }, { a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+    { tag: 'problem', title: '并发超过能力：开始排队',
+      body: '并发量超过服务器的处理能力后，多出来的请求只能在队列里等待——等待时间直接叠加进每个请求的延迟。请求还在被处理，但每个都变慢了。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('q1', 'queue', -2, 1, '排队', { state: 'hot' }), N('s1', 'server', 1, 0, '服务器', { state: 'hot' })],
+      links: [{ a: 'c1', b: 'q1', kind: 'req' }, { a: 'c1', b: 'q1', kind: 'req' }, { a: 'q1', b: 's1', kind: 'slow' }, { a: 's1', b: 'c1', kind: 'res' }] },
+    { tag: 'insight', title: '接近饱和，延迟非线性爆炸',
+      body: '排队论的核心结论：利用率越高，排队时间恶化得越快。利用率 50% 时队列几乎不积压；80% 时开始变长；90% 以上延迟呈指数级飙升——留余量不是浪费，是必需。',
+      table: { head: ['利用率', '排队等待（M/M/1 估算）'], rows: [['50%', '约 1 倍处理时长'], ['80%', '约 4 倍'], ['90%', '约 9 倍'], ['95%', '约 19 倍']] },
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('q1', 'queue', -2, 1, '排队', { state: 'hot' }), N('s1', 'server', 1, 0, '服务器', { state: 'hot' })],
+      links: [{ a: 'c1', b: 'q1', kind: 'fail' }, { a: 'q1', b: 's1', kind: 'slow' }] },
+    { tag: 'technique', title: '水平扩容提升吞吐',
+      body: '加负载均衡、横向加机器：系统单位时间能处理的请求总量上升，队列积压消散。这是提升吞吐量最直接的手段。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'), N('s1', 'server', 1, -2, 'web-1'), N('s2', 'server', 1, 0, 'web-2'), N('s3', 'server', 1, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' }] },
+    { tag: 'insight', title: '吞吐上去了，延迟未必变好',
+      body: '扩容解决的是整体处理能力。如果单个请求慢的根源是慢查询或远距离网络调用，加再多机器，这个请求依然慢——吞吐量和延迟要分开治理。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'), N('s1', 'server', 1, -2, 'web-1'), N('s2', 'server', 1, 0, 'web-2'), N('s3', 'server', 1, 2, 'web-3'), N('db1', 'db', 4, 1, '数据库', { state: 'hot' })],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 's2', b: 'db1', kind: 'slow' }, { a: 's2', b: 'db1', kind: 'slow' }] },
+    { tag: 'problem', title: '长尾延迟：平均值掩盖真相',
+      body: '平均延迟 50ms 看起来很好，但 p99（最慢的 1% 请求）高达 2 秒——用户投诉恰恰来自这 1%。看延迟要看分位数（p50/p90/p99），不要只看平均值。',
+      table: { head: ['分位数', '延迟'], rows: [['p50（中位数）', '50ms'], ['p90', '120ms'], ['p99', '2000ms']] },
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'), N('s1', 'server', 1, -1, 'web-1'), N('s2', 'server', 1, 2, 'web-2', { state: 'hot' })],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'slow' }, { a: 's2', b: 'c1', kind: 'fail' }] },
+    { tag: 'solution', title: '两头都要治理',
+      body: '吞吐量靠容量规划：压测摸清上限、扩容留出余量；延迟靠削峰与优化：限流挡住洪峰、缓存砍掉慢路径、分位数监控告警兜住长尾。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'), N('s1', 'server', 1, -1, 'web-1'), N('s2', 'server', 1, 2, 'web-2'), N('ca1', 'cache', 4, -1, '缓存')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }, { a: 's1', b: 'ca1', kind: 'req' }, { a: 'ca1', b: 's1', kind: 'res' }] },
+    { tag: 'recap', title: '本课小结',
+      body: '延迟关注单个请求的体验，吞吐量关注系统的整体能力；它们相互影响，但必须分开度量、分开优化。',
+      table: { head: ['', '延迟', '吞吐量'], rows: [['衡量什么', '单个请求的耗时', '每秒处理的请求量'], ['受影响于', '排队、慢查询、网络', '容量、并发能力'], ['优化手段', '缓存、削峰、优化慢路径', '扩容、并发、批处理']] },
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'), N('s1', 'server', 1, 0, 'web-1')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+  ],
+};
+
+// ============ L3 负载均衡 ============
 const balancer = {
   id: 'load-balancing', module: 'm2', title: '负载均衡', en: 'Load Balancing',
   minutes: 8, level: '入门', ready: true,
@@ -413,8 +465,7 @@ const shortUrl = {
 
 // ============ 模块目录（对齐 Designed to Scale 全部 40 课） ============
 const MODULES = [
-  { id: 'm1', no: '01', title: '基础', en: 'Foundations', lessons: [journey,
-    { id: 'latency', title: '延迟与吞吐量', ready: false, minutes: 7, level: '入门' },
+  { id: 'm1', no: '01', title: '基础', en: 'Foundations', lessons: [journey, latencyThroughput,
     { id: 'napkin-math', title: '估算（Napkin Math）', ready: false, minutes: 8, level: '入门' }] },
   { id: 'm2', no: '02', title: '扩展', en: 'Scaling', lessons: [
     { id: 'vertical-horizontal', title: '垂直还是水平', ready: false, minutes: 6, level: '入门' },
