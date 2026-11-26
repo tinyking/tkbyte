@@ -463,10 +463,142 @@ const shortUrl = {
   ],
 };
 
+// ============ L3  Napkin Math 估算（designed-to-scale #/napkin-math/1） ============
+// 把「日志条数轴」交给 engine.js 的 scales 渲染：ticks 按对数刻度等距排列，
+// bars 的 value 自动落在正确的数量级位置；nodes 仍用等轴测节点做场景说明。
+const timeTicks = [
+  { v: 1e-10, label: '0.1ns' }, { v: 1e-9, label: '1ns' }, { v: 1e-6, label: '1μs' },
+  { v: 1e-3, label: '1ms' }, { v: 1, label: '1s' }, { v: 60, label: '1min' },
+  { v: 86400, label: '1day' },
+];
+const dataTicks = [
+  { v: 1e3, label: '1KB' }, { v: 1e6, label: '1MB' }, { v: 1e9, label: '1GB' },
+  { v: 1e12, label: '1TB' }, { v: 1e15, label: '1PB' },
+];
+const scale = (kind, bars, extra) => Object.assign({ x: 2, y: 0, w: 10, kind,
+  ticks: kind === 'time' ? timeTicks : dataTicks, bars }, extra || {});
+
+const napkinMath = {
+  id: 'napkin-math', module: 'm1', title: '估算（Napkin Math）',
+  en: 'Napkin Math', minutes: 10, level: '入门', ready: true,
+  keywords: ['估算', '数量级', 'napkin', '2的幂', '延迟数字', '带宽', '容量', '推算', 'QPS', '存储'],
+  steps: [
+    { tag: 'setup', title: '为什么系统设计要先算账',
+      body: '在画任何架构图之前，先问一句「量级多大？」同样是「用户 feed」，100 人用和 1 亿人用是两个完全不同的系统。Napkin Math 不追求精确，只用 10 的幂和 2 的幂做心算，快速判断方案是否可行。',
+      nodes: [N('q', 'key', -4, 0, ''), N('brain', 'server', 0, 0, '心里那张 napkin'), N('arch', 'server', 4, 0, '架构图')],
+      links: [{ a: 'q', b: 'brain', kind: 'req' }, { a: 'brain', b: 'arch', kind: 'req' }] },
+
+    { tag: 'technique', title: '五个 2 的幂，走遍天下',
+      body: '记住五个数，其余都能推：2¹⁰≈10³（K）、2²⁰≈10⁶（M）、2³⁰≈10⁹（B）、2³²≈4×10⁹、2⁴⁰≈10¹²（T）。每多 10 bit，大约就是 1000 倍——因为 1024≈1000。',
+      table: { head: ['2 的幂', '精确值', '记作', '一句话'], rows: [
+        ['2¹⁰', '1,024', '1K', '一千'],
+        ['2²⁰', '1,048,576', '1M', '一百万'],
+        ['2³⁰', '1,073,741,824', '1B', '十亿'],
+        ['2³²', '4,294,967,296', '4B', '32 位整数上限'],
+        ['2⁴⁰', '1,099,511,627,776', '1T', '一万亿'],
+      ] },
+      nodes: [], links: [] },
+
+    { tag: 'insight', title: '运算规则：加减法代替乘除法',
+      body: '同底数幂相乘 = 指数相加，相除 = 指数相减。于是 1 亿 ≈ 10⁸ ≈ 2²⁷；一天 86400 秒 ≈ 10⁵ ≈ 2¹⁷。把大数都写成「2 的几次方」，乘除瞬间变成心算加减。',
+      table: { head: ['常用量', '十进制', '≈ 2 的幂'], rows: [
+        ['一千（K）', '10³', '2¹⁰'], ['一百万（M）', '10⁶', '2²⁰'],
+        ['一亿', '10⁸', '2²⁷'], ['十亿（B）', '10⁹', '2³⁰'],
+        ['一天秒数', '8.64×10⁴', '2¹⁷'], ['一年秒数', '3.15×10⁷', '2²⁵'],
+      ] },
+      nodes: [], links: [] },
+
+    { tag: 'technique', title: '第一组坐标：每个程序员该知道的数字',
+      body: '把常见操作的耗时放在同一条对数轴上，跨度有多大一眼可见：L1 缓存 0.5ns，主存 100ns，SSD 随机读 ~10μs，同机房往返 ~0.5ms，跨大洋往返 ~150ms。从 L1 到磁盘差了一百万倍。',
+      nodes: [], links: [], scales: [scale('time', [
+        { label: 'L1 缓存', value: 0.5e-9, detail: '0.5ns' },
+        { label: '主存', value: 100e-9, detail: '100ns', band: 1 },
+        { label: 'SSD 随机读', value: 1e-5, detail: '~10μs', band: 2 },
+        { label: '同机房 RTT', value: 5e-4, detail: '~0.5ms', band: 3 },
+        { label: '跨洋 RTT', value: 0.15, detail: '~150ms', band: 4 },
+      ])] },
+
+    { tag: 'insight', title: '把时间放大成人类尺度',
+      body: 'Jeff Dean 的经典换算：若一次 L1 缓存访问 = 1 秒，那主存访问 ≈ 3 分钟，SSD 随机读 ≈ 5.5 小时，同机房往返 ≈ 12 天，跨洋往返 ≈ 10 年。CPU 等待 I/O 的「漫长」由此直观起来。',
+      table: { head: ['操作', '真实耗时', 'L1=1 秒时'], rows: [
+        ['L1 缓存访问', '0.5ns', '1 秒'],
+        ['主存访问', '100ns', '~3 分钟'],
+        ['SSD 随机读', '~10μs', '~5.5 小时'],
+        ['同机房往返', '0.5ms', '~12 天'],
+        ['跨洋往返', '150ms', '~10 年'],
+      ] },
+      nodes: [], links: [], scales: [scale('time', [
+        { label: 'L1', value: 0.5e-9, detail: '1 秒', band: 0 },
+        { label: '主存', value: 100e-9, detail: '3 分钟', band: 1 },
+        { label: 'SSD', value: 1e-5, detail: '5 小时', band: 2 },
+        { label: '机房', value: 5e-4, detail: '12 天', band: 3 },
+        { label: '跨洋', value: 0.15, detail: '10 年', band: 4 },
+      ], { y: -1 })] },
+
+    { tag: 'technique', title: '第二组坐标：带宽与存储',
+      body: '除了时间，还要记住空间与速率的量级：一条 JSON 记录 ~1KB；1 张图片 ~1MB；1 小时 720p 视频 ~1GB。带宽上：1Gbps 网卡 ≈ 125MB/s，跨地域公网往往只有几十 Mbps。',
+      table: { head: ['对象 / 链路', '量级', '推算'], rows: [
+        ['一条 JSON 记录', '~1KB', '10¹² 条 = 1TB'],
+        ['一张图片', '~1MB', '10⁶ 张 = 1TB'],
+        ['1 小时视频', '~1GB', '10³ 小时 = 1TB'],
+        ['1Gbps 网卡', '~125MB/s', '1KB×12.5 万/秒'],
+        ['机械盘顺序读', '~100MB/s', '1TB 扫一遍 ≈ 3 小时'],
+      ] },
+      nodes: [], links: [], scales: [scale('data', [
+        { label: 'JSON', value: 1e3, detail: '1KB', band: 0 },
+        { label: '图片', value: 1e6, detail: '1MB', band: 1 },
+        { label: '视频/小时', value: 1e9, detail: '1GB', band: 2 },
+        { label: '磁盘', value: 1e12, detail: '1TB', band: 3 },
+      ], { y: 1 })] },
+
+    { tag: 'insight', title: '五步推演法',
+      body: '① 写下已知量与假设；② 全部换算成 10 的幂 / 2 的幂；③ 先算总量，再算单位时间；④ 算出 QPS、存储、带宽三个数；⑤ 检查数量级是否撑得住。任何一步被反问「为什么是这个数」，就说明假设该换了。',
+      nodes: [N('a1', 'key', -4, 2, ''), N('a2', 'server', -1, 1, '假设'), N('a3', 'server', 1, -1, '换算'), N('a4', 'server', 3, 1, 'QPS/存储/带宽'), N('a5', 'server', 5, -1, '验算')],
+      links: [{ a: 'a1', b: 'a2', kind: 'req' }, { a: 'a2', b: 'a3', kind: 'req' },
+              { a: 'a3', b: 'a4', kind: 'req' }, { a: 'a4', b: 'a5', kind: 'req' }] },
+
+    { tag: 'solution', title: '例题一：短链服务的容量',
+      body: '假设每天新增 1 亿条短链，读写比 100:1。写 QPS ≈ 10⁸/10⁵ ≈ 1000，峰值 ×10 ≈ 1 万；读 QPS ≈ 10 万，峰值 ≈ 100 万。10 年数据 = 10⁸×3650 ≈ 3.65×10¹¹ 条，每条约 100B + 索引 ≈ 300B → ~100TB。结论：写可以被单机扛住，读必须缓存，存储需要分片。',
+      table: { head: ['指标', '推算', '结论'], rows: [
+        ['写 QPS', '10⁸ / 86400 ≈ 10³', '峰值 ~10⁴，单库可行'],
+        ['读 QPS', '写 ×100 ≈ 10⁵', '峰值 ~10⁶，必须缓存'],
+        ['10 年存储', '3.65×10¹¹ × 300B', '~100TB，需分片'],
+        ['缓存热点', '20% 请求占 80% 读', '10⁶×20%×300B ≈ 60GB'],
+      ] },
+      nodes: [N('u', 'client', -4, 2, '100 万读/秒'), N('lb', 'lb', -1, 0, 'LB'), N('ca', 'cache', 2, -1, '缓存 60GB'), N('db', 'db', 4, 1, 'DB 100TB')],
+      links: [{ a: 'u', b: 'lb', kind: 'req' }, { a: 'lb', b: 'ca', kind: 'req' }, { a: 'ca', b: 'db', kind: 'slow' }] },
+
+    { tag: 'solution', title: '例题二：跨洋同步的延迟预算',
+      body: '上海到美西 RTT ≈ 150ms。若一次写操作要串行跨洋 3 次往返 = 450ms，再加单机处理，用户等待近半秒。换成「本地写 + 异步跨区复制」，用户只等本地 1ms；代价是另一区短暂读到旧值——这就是 Napkin Math 揭示的取舍。',
+      table: { head: ['方案', '用户等待', '代价'], rows: [
+        ['3 次跨洋往返', '~450ms', '强一致、体验差'],
+        ['本地写 + 异步复制', '~1ms', '秒级最终一致'],
+        ['折中：就近机房', '~50ms', '多地域部署成本'],
+      ] },
+      nodes: [N('cn', 'client', -4, 2, '上海用户'), N('local', 'db', 0, -1, '本地写 1ms'), N('us', 'db', 4, 1, '美西副本')],
+      links: [{ a: 'cn', b: 'local', kind: 'req' }, { a: 'local', b: 'cn', kind: 'res' }, { a: 'local', b: 'us', kind: 'sync' }] },
+
+    { tag: 'tradeoff', title: '估算会错，所以要标注与复核',
+      body: 'Napkin Math 的目标不是精确，而是「数量级正确」。把假设写出来（如「假设活跃率 10%」），误差 10 倍以内可接受；一旦估算显示离上限只差几倍，就必须实测校准。经验法则：答案离临界点不到 10 倍时，精确数字才值得追求。',
+      nodes: [N('est', 'key', -3, 0, ''), N('real', 'server', 1, 0, '压测 / 监控'), N('fix', 'server', 5, 0, '修正假设')],
+      links: [{ a: 'est', b: 'real', kind: 'req' }, { a: 'real', b: 'fix', kind: 'req' }, { a: 'fix', b: 'est', kind: 'res' }] },
+
+    { tag: 'recap', title: '本课小结',
+      body: '记住 2 的幂，把问题写成指数；用延迟/带宽两张坐标图定位量级；最后把估算翻译成 QPS、存储、带宽三个具体数字。先算账，再画图。',
+      table: { head: ['工具', '用途'], rows: [
+        ['2¹⁰≈10³ 系列', '心算进制换算'],
+        ['延迟数字表', '判断本地/远程 I/O 代价'],
+        ['带宽与存储量级', '算容量与瓶颈'],
+        ['五步推演法', '把假设变成 QPS/存储/带宽'],
+      ] },
+      nodes: [N('n1', 'key', -4, 1, ''), N('n2', 'cache', 0, -1, '延迟 / 带宽'), N('n3', 'server', 4, 1, 'QPS · 存储 · 带宽')],
+      links: [{ a: 'n1', b: 'n2', kind: 'req' }, { a: 'n2', b: 'n3', kind: 'req' }] },
+  ],
+};
+
 // ============ 模块目录（对齐 Designed to Scale 全部 40 课） ============
 const MODULES = [
-  { id: 'm1', no: '01', title: '基础', en: 'Foundations', lessons: [journey, latencyThroughput,
-    { id: 'napkin-math', title: '估算（Napkin Math）', ready: false, minutes: 8, level: '入门' }] },
+  { id: 'm1', no: '01', title: '基础', en: 'Foundations', lessons: [journey, latencyThroughput, napkinMath] },
   { id: 'm2', no: '02', title: '扩展', en: 'Scaling', lessons: [
     { id: 'vertical-horizontal', title: '垂直还是水平', ready: false, minutes: 6, level: '入门' },
     balancer, cacheLesson,

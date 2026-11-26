@@ -22,6 +22,8 @@ const LINK_COLORS = {
   req: '#3d7bd9', res: '#2e9e5b', slow: '#e8912d',
   fail: '#d94b3d', sync: '#9a9285', push: '#8b5fd6', own: '#8a8378',
 };
+// 档位色（估算/数量级课程用）：按数值大小循环，保证相邻条目颜色可区分
+const BAND_COLORS = ['#4a90d9', '#2e9e5b', '#f2c94c', '#e8912d', '#d94b3d', '#8b5fd6'];
 
 function shade(hex, f) {
   // f<1 变暗, f>1 提亮
@@ -54,6 +56,8 @@ class Stage {
   // 应用一个步骤的场景：新增节点弹入、位置变化补间、消失节点淡出
   applyScene(step) {
     const now = Date.now();
+    this._step = step;
+    this._stepAt = now;
     const targets = new Map();
     (step.nodes || []).forEach(n => targets.set(n.id, n));
 
@@ -208,9 +212,10 @@ class Stage {
     }
     ctx.stroke();
 
-    // 1) 哈希环（最底层）
+    // 1) 场景背景层：哈希环 / 数量级坐标轴
     this.dying.forEach(e => { if (e.def.type === 'ring') this._drawRing(e, now); });
     this.ents.forEach(e => { if (e.def.type === 'ring') this._drawRing(e, now); });
+    this._drawScales(now);
 
     // 2) 连线
     this.links.forEach(l => this._drawLink(l, u));
@@ -437,6 +442,76 @@ class Stage {
     ctx.closePath();
     ctx.fillStyle = '#bcd9c8'; ctx.fill();
     ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.stroke();
+  }
+
+  // 数量级坐标轴：把「纳秒→秒」「KB→TB」这类跨度画成对数刻度条
+  // 步骤可带 scales: [{ x, y, w, kind: 'time'|'data'|'plain', ticks:[{v,label,at?}], bars:[{label,value,detail?,band?}] }]
+  _drawScales(now) {
+    const ctx = this.ctx, u = this.cam.s;
+    const scales = (this._step && this._step.scales) || [];
+    scales.forEach(sc => {
+      const n = sc.ticks.length;
+      const at = i => {
+        const t = sc.ticks[i];
+        // ticks 自带 at（0~1 的位置）时按它分布，否则等距
+        return t.at != null ? t.at : n > 1 ? i / (n - 1) : 0;
+      };
+      const p0 = this._proj(sc.x, sc.y);
+      const x = p0.x - (sc.w || 8) * 11 * u;
+      const w = (sc.w || 8) * 22 * u;
+      const yAxis = p0.y + 10 * u;
+      // 轴线
+      ctx.strokeStyle = 'rgba(29,27,24,0.55)'; ctx.lineWidth = 1.4 * u;
+      ctx.beginPath(); ctx.moveTo(x, yAxis); ctx.lineTo(x + w, yAxis); ctx.stroke();
+      // 刻度 + 标签
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      sc.ticks.forEach((t, i) => {
+        const tx = x + at(i) * w, tpos = yAxis + 2 * u;
+        ctx.strokeStyle = 'rgba(29,27,24,0.4)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(tx, tpos); ctx.lineTo(tx, tpos + 6 * u); ctx.stroke();
+        ctx.fillStyle = 'rgba(29,27,24,0.65)';
+        ctx.font = '600 ' + Math.max(8, 9.5 * u) + 'px monospace';
+        ctx.fillText(t.label, tx, tpos + 9 * u);
+      });
+      // 数值条：位置按对数插值（时间/数据量跨度都是数量级）
+      (sc.bars || []).forEach((b, i) => {
+        const v = b.value;
+        let lo = 0, hi = n - 1;
+        if (v <= sc.ticks[0].v) hi = 1;
+        else if (v >= sc.ticks[n - 1].v) lo = n - 2;
+        else while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (sc.ticks[mid].v <= v) lo = mid; else hi = mid; }
+        const a = sc.ticks[lo], c = sc.ticks[hi];
+        const frac = (Math.log(v) - Math.log(a.v)) / (Math.log(c.v) - Math.log(a.v));
+        const px = x + (at(lo) + (at(hi) - at(lo)) * clamp(frac, 0, 1)) * w;
+        const appear = clamp((now - (this._stepAt || 0) - i * 110) / 420, 0, 1);
+        const by = yAxis - (26 + i * 30) * u;
+        const col = BAND_COLORS[(b.band != null ? b.band : i) % BAND_COLORS.length];
+        // 圆点 + 引导线
+        ctx.globalAlpha = appear;
+        ctx.strokeStyle = 'rgba(29,27,24,0.3)'; ctx.lineWidth = 1;
+        ctx.setLineDash([3 * u, 3 * u]);
+        ctx.beginPath(); ctx.moveTo(px, by + 5 * u); ctx.lineTo(px, yAxis); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(px, by, (4.5 + 2 * (1 - appear)) * u, 0, Math.PI * 2);
+        ctx.fillStyle = col; ctx.fill();
+        ctx.strokeStyle = '#1d1b18'; ctx.lineWidth = 1; ctx.stroke();
+        // 名称（放在圆点上方，交替左右避免重叠）
+        ctx.font = '600 ' + Math.max(9, 10 * u) + 'px sans-serif';
+        ctx.fillStyle = '#1d1b18';
+        ctx.textBaseline = 'bottom';
+        const side = i % 2 === 0 ? -1 : 1;
+        ctx.textAlign = side < 0 ? 'right' : 'left';
+        ctx.fillText(b.label, px + side * 9 * u, by - 1 * u);
+        if (b.detail) {
+          ctx.font = Math.max(8, 9 * u) + 'px monospace';
+          ctx.fillStyle = 'rgba(29,27,24,0.6)';
+          ctx.textBaseline = 'top';
+          ctx.fillText(b.detail, px + side * 9 * u, by + 2 * u);
+        }
+        ctx.globalAlpha = 1;
+      });
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    });
   }
 
   _drawLabel(ctx, cx, cy, text, u) {
