@@ -596,12 +596,101 @@ const napkinMath = {
   ],
 };
 
+// ============ M2-L1 垂直还是水平（Vertical vs. Horizontal） ============
+const verticalHorizontal = {
+  id: 'vertical-horizontal', module: 'm2', title: '垂直还是水平',
+  en: 'Vertical vs. Horizontal', minutes: 7, level: '入门', ready: true,
+  keywords: ['垂直扩容', '水平扩容', 'scale up', 'scale out', '单机', '加机器', '天花板', '无状态', '冗余', '成本'],
+  steps: [
+    { tag: 'setup', title: '一切从一台服务器开始',
+      body: '产品刚上线，一台 web-1 就够用：客户端发请求，服务器处理并返回。此时讨论扩容为时过早——但记住这条最朴素的链路，后面的每一种方案都是在它上面做加法。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 1, 0, 'web-1')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+
+    { tag: 'problem', title: '流量上涨，单机开始冒烟',
+      body: '用户数暴涨，请求同时涌向 web-1：CPU 长期 100%，队列越排越长，响应变慢、超时增多。单机能力有上限，而需求没有——必须想办法扩。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('c2', 'client', -4, -1, '客户端'), N('c3', 'client', -3, 0, '客户端'),
+              N('s1', 'server', 1, 0, 'web-1', { state: 'hot' })],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 'c2', b: 's1', kind: 'req' },
+              { a: 'c3', b: 's1', kind: 'slow' }, { a: 's1', b: 'c1', kind: 'fail' }] },
+
+    { tag: 'technique', title: '第一条路：垂直扩容（Scale Up）',
+      body: '最直觉的做法是让这台机器更强：加内存、换更多核的 CPU、上更快的 SSD。应用代码几乎不用改，运维也只需要重启——这就是垂直扩容，也叫「向上扩展」。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 1, 0, 'web-1 ↑ 32核/128GB', { state: 'hot' })],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+
+    { tag: 'solution', title: '换上大机器，立竿见影',
+      body: '性能立刻提升一截：请求不再排队，延迟回落。对小团队、早期产品或难以拆分的单体数据库，垂直扩容往往是最快、最省事的第一步。',
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 1, 0, 'web-1 32核/128GB')],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'res' }] },
+
+    { tag: 'problem', title: '天花板：收益递减、成本飙升',
+      body: '机器越往上配，单价涨得越快，而性能增益越来越小——顶配机的钱能买十几台普通机。更关键的是：它依然只有一台，宕机就是全站下线。',
+      table: { head: ['配置', '相对成本', '性能提升'], rows: [
+        ['2× CPU / 2× 内存', '约 2 倍', '接近 2×'],
+        ['4× 配置', '约 5 倍', '约 3×'],
+        ['8× 配置', '约 15 倍', '约 5×'],
+        ['16× 顶配', '约 50 倍', '约 7×'],
+      ] },
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('s1', 'server', 1, 0, 'web-1 顶配', { state: 'hot' })],
+      links: [{ a: 'c1', b: 's1', kind: 'req' }, { a: 's1', b: 'c1', kind: 'fail' }] },
+
+    { tag: 'technique', title: '第二条路：水平扩容（Scale Out）',
+      body: '不换更强的机器，而是加更多普通机器。在前面放一层负载均衡（LB），把请求分给后面一群对等的 web 节点。系统容量 = 单机容量 × 机器数。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'),
+              N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2'), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' },
+              { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' }] },
+
+    { tag: 'solution', title: '流量被平摊，容量随之增长',
+      body: '每台机器只处理一部分请求，队列消失、延迟回落。要扛更多流量？再加一台就行——扩容对用户透明，而且理论上没有单机那样的硬天花板。',
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'),
+              N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2'), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' },
+              { a: 'lb', b: 's2', kind: 'req' }, { a: 'lb', b: 's3', kind: 'req' },
+              { a: 's1', b: 'lb', kind: 'res' }, { a: 's2', b: 'lb', kind: 'res' }, { a: 's3', b: 'lb', kind: 'res' }] },
+
+    { tag: 'insight', title: '前提：应用要「无状态」',
+      body: '水平扩容不是免费的：如果登录状态、缓存、上传文件都放在某台机器的本地，请求落到别的机器就会出错。把状态外移到 Redis / 数据库 / 对象存储，让任意一台都能服务任意请求，水平扩容才成立。',
+      nodes: [N('lb', 'lb', -3, 0, 'LB'),
+              N('s1', 'server', 0, -2, 'web-1'), N('s2', 'server', 0, 2, 'web-2'),
+              N('ca', 'cache', 4, 0, '共享状态 Redis')],
+      links: [{ a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' },
+              { a: 's1', b: 'ca', kind: 'sync' }, { a: 's2', b: 'ca', kind: 'sync' }] },
+
+    { tag: 'tradeoff', title: '两条路的取舍',
+      body: '垂直扩容赢在简单，水平扩容赢在上限与可靠性。多机还带来一个额外好处：一台挂了，LB 把流量转给其余机器——故障域从「全站」缩小到「单机」。代价是分布式复杂度。',
+      table: { head: ['', '垂直扩容', '水平扩容'], rows: [
+        ['改造成本', '几乎为零', '需无状态化 + LB'],
+        ['容量上限', '受单机硬件限制', '理论无限'],
+        ['大规模成本', '指数上升，不划算', '普通机器堆叠更省'],
+        ['单点故障', '是，宕机全站停', '否，可故障转移'],
+        ['适合', '早期 / 单体数据库', '无状态 Web 层'],
+      ] },
+      nodes: [N('c1', 'client', -5, 2, '客户端'), N('lb', 'lb', -2, 0, 'LB'),
+              N('s1', 'server', 2, -2, 'web-1'), N('s2', 'server', 2, 0, 'web-2', { state: 'down' }), N('s3', 'server', 2, 2, 'web-3')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' },
+              { a: 'lb', b: 's2', kind: 'fail' }, { a: 'lb', b: 's3', kind: 'req' }] },
+
+    { tag: 'recap', title: '本课小结',
+      body: '先垂直、后水平：早期用大机器快速解决问题；当成本曲线变陡或需要高可用时，把状态外移、加 LB、横向铺开。这是后续「负载均衡」「无状态服务」两课的地基。',
+      table: { head: ['决策点', '选择'], rows: [
+        ['早期、要快', '垂直扩容'],
+        ['流量持续增长', '水平扩容'],
+        ['扩容前提', '应用无状态'],
+        ['高可用', '多副本 + 故障转移'],
+      ] },
+      nodes: [N('c1', 'client', -4, 2, '客户端'), N('lb', 'lb', -1, 0, 'LB'),
+              N('s1', 'server', 2, -1, 'web-1'), N('s2', 'server', 2, 1, 'web-2')],
+      links: [{ a: 'c1', b: 'lb', kind: 'req' }, { a: 'lb', b: 's1', kind: 'req' }, { a: 'lb', b: 's2', kind: 'req' }] },
+  ],
+};
+
 // ============ 模块目录（对齐 Designed to Scale 全部 40 课） ============
 const MODULES = [
   { id: 'm1', no: '01', title: '基础', en: 'Foundations', lessons: [journey, latencyThroughput, napkinMath] },
   { id: 'm2', no: '02', title: '扩展', en: 'Scaling', lessons: [
-    { id: 'vertical-horizontal', title: '垂直还是水平', ready: false, minutes: 6, level: '入门' },
-    balancer, cacheLesson,
+    verticalHorizontal, balancer, cacheLesson,
     { id: 'stateless', title: '无状态服务', ready: false, minutes: 7, level: '入门' },
     { id: 'cdn', title: '内容分发（CDN）', ready: false, minutes: 8, level: '入门' }] },
   { id: 'm3', no: '03', title: '数据与存储', en: 'Data & Storage', lessons: [
