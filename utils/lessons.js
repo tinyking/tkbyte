@@ -686,52 +686,37 @@ const verticalHorizontal = {
   ],
 };
 
+// ============ 其余 30 课（按模块拆分为独立数据文件） ============
+const extra = Object.assign(
+  {},
+  require('./lessons_p2.js'),
+  require('./lessons_p3.js'),
+  require('./lessons_p45.js'),
+  require('./lessons_p678.js'),
+  require('./lessons_p9.js')
+);
+
 // ============ 模块目录（对齐 Designed to Scale 全部 40 课） ============
 const MODULES = [
   { id: 'm1', no: '01', title: '基础', en: 'Foundations', lessons: [journey, latencyThroughput, napkinMath] },
   { id: 'm2', no: '02', title: '扩展', en: 'Scaling', lessons: [
-    verticalHorizontal, balancer, cacheLesson,
-    { id: 'stateless', title: '无状态服务', ready: false, minutes: 7, level: '入门' },
-    { id: 'cdn', title: '内容分发（CDN）', ready: false, minutes: 8, level: '入门' }] },
+    verticalHorizontal, balancer, cacheLesson, extra.stateless, extra.cdn] },
   { id: 'm3', no: '03', title: '数据与存储', en: 'Data & Storage', lessons: [
-    { id: 'sql-nosql', title: 'SQL 还是 NoSQL', ready: false, minutes: 9, level: '中级' },
-    { id: 'indexing', title: '索引', ready: false, minutes: 9, level: '中级' },
-    { id: 'storage-engines', title: '存储引擎', ready: false, minutes: 10, level: '中级' },
-    { id: 'replication', title: '复制', ready: false, minutes: 9, level: '中级' },
-    { id: 'sharding', title: '分片', ready: false, minutes: 9, level: '中级' },
+    extra.sqlNosql, extra.indexing, extra.storageEngines, extra.replication, extra.sharding,
     hashing,
-    { id: 'unique-id', title: '大规模唯一 ID', ready: false, minutes: 8, level: '中级' },
-    { id: 'cap', title: 'CAP 与一致性', ready: false, minutes: 9, level: '高级' },
-    { id: 'consensus', title: '共识与 Leader', ready: false, minutes: 11, level: '高级' },
-    { id: 'transactions', title: '事务与隔离', ready: false, minutes: 10, level: '高级' },
-    { id: 'files-media', title: '文件与媒体', ready: false, minutes: 7, level: '中级' }] },
+    extra.uniqueId, extra.cap, extra.consensus, extra.transactions, extra.filesMedia] },
   { id: 'm4', no: '04', title: '通信', en: 'Communication', lessons: [
-    { id: 'rest-rpc-graphql', title: 'REST / RPC / GraphQL', ready: false, minutes: 8, level: '入门' },
-    queueLesson,
-    { id: 'pubsub', title: '发布 / 订阅与事件', ready: false, minutes: 8, level: '中级' },
-    { id: 'realtime', title: '实时更新', ready: false, minutes: 8, level: '中级' }] },
+    extra.restRpcGraphql, queueLesson, extra.pubsub, extra.realtime] },
   { id: 'm5', no: '05', title: '可靠性', en: 'Reliability', lessons: [
-    { id: 'redundancy', title: '冗余与故障转移', ready: false, minutes: 8, level: '入门' },
-    rateLimit,
-    { id: 'timeouts-retries', title: '超时与重试', ready: false, minutes: 8, level: '中级' },
-    { id: 'observability', title: '可观测性', ready: false, minutes: 8, level: '中级' }] },
+    extra.redundancy, rateLimit, extra.timeoutsRetries, extra.observability] },
   { id: 'm6', no: '06', title: '架构', en: 'Architecture', lessons: [
-    { id: 'monolith-micro', title: '单体还是微服务', ready: false, minutes: 9, level: '中级' },
-    { id: 'service-discovery', title: '服务发现', ready: false, minutes: 7, level: '中级' },
-    { id: 'saga', title: 'Saga 与分布式事务', ready: false, minutes: 10, level: '高级' },
-    { id: 'batch-stream', title: '批处理与流处理', ready: false, minutes: 9, level: '高级' }] },
+    extra.monolithMicro, extra.serviceDiscovery, extra.saga, extra.batchStream] },
   { id: 'm7', no: '07', title: '安全', en: 'Security', lessons: [
-    { id: 'authn', title: '认证', ready: false, minutes: 8, level: '入门' },
-    { id: 'authz', title: '授权', ready: false, minutes: 7, level: '入门' },
-    { id: 'crypto-keys', title: '加密与密钥', ready: false, minutes: 8, level: '中级' }] },
+    extra.authn, extra.authz, extra.cryptoKeys] },
   { id: 'm8', no: '08', title: '交付', en: 'Shipping', lessons: [
-    { id: 'testing', title: '测试', ready: false, minutes: 7, level: '入门' },
-    { id: 'cicd', title: 'CI/CD 与部署', ready: false, minutes: 9, level: '中级' }] },
+    extra.testing, extra.cicd] },
   { id: 'm9', no: '09', title: '完整系统', en: 'Whole Systems', lessons: [
-    { id: 'hld-lld', title: 'HLD 与 LLD', ready: false, minutes: 8, level: '中级' },
-    shortUrl,
-    { id: 'news-feed', title: '设计信息流', ready: false, minutes: 12, level: '高级' },
-    { id: 'chat', title: '设计聊天系统', ready: false, minutes: 12, level: '高级' }] },
+    extra.hldLld, shortUrl, extra.newsFeed, extra.chat] },
 ];
 
 // 展开全部课程（扁平）
